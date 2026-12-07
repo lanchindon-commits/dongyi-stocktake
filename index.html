@@ -607,7 +607,11 @@ function renderList(flash) {
                : '<span class="nobc">（無料號）</span> <button class="bcbtn" onclick="editBc(' + i + ')">＋填料號</button>')
       : esc(x.fix || x.barcode) + (x.fix ? ' <span class="fx">（東邑存成 ' + esc(x.barcode) + '，送出時改正）</span>' : "") +
         ' <button class="bcbtn" onclick="editBc(' + i + ')">' + (x.fix ? "修改" : "變更料號") + '</button>';
-    return '<div class="li' + (i === flash ? " flash" : "") + '"><div class="nm"><b>' + esc(x.name) + '</b><small>' + bcHtml + '</small></div>' +
+    var nmHtml = x.ren
+      ? '<b>' + esc(x.ren) + '</b> <span class="fx">（東邑原本是 ' + esc(x.name) + '，送出時改名）</span>'
+      : '<b>' + esc(x.name) + '</b>';
+    if (mode === "in") nmHtml += ' <button class="bcbtn" onclick="editName(' + i + ')">' + (x.ren ? "修改" : "改名") + '</button>';
+    return '<div class="li' + (i === flash ? " flash" : "") + '"><div class="nm">' + nmHtml + '<small>' + bcHtml + '</small></div>' +
       '<div class="ctl"><button onclick="bumpQ(' + i + ',-1)">−</button><input type="number" inputmode="numeric" value="' + x.qty + '" onchange="setQ(' + i + ',this.value)"><button onclick="bumpQ(' + i + ',1)">＋</button></div>' +
       '<div class="sub">' + (mode === "in" && x.qty === 0 ? '<span>庫存 ' + x.stock + '　<b class="pz">只改價格，不入庫</b></span>' : '<span>庫存 ' + x.stock + ' → <b class="' + (after < 0 ? "neg" : "") + '">' + after + '</b></span>') +
       (mode !== "in" && $("otT").checked ? '<span>售價 <input type="number" inputmode="numeric" value="' + x.price + '" onchange="setP(' + i + ',this.value)"></span>' : "") +
@@ -630,6 +634,18 @@ function editBc(i) {
   if (dup) { alert("這個料號已經是「" + dup.name + "」在用，不能重複。\n請確認是不是同一個材料。"); return; }
   x.fix = v; saveLists(); renderList(); toast("料號 " + v + " 會在送出時寫入東邑（數量可以填 0，只改料號）");
 }
+// 改材料名稱：送出時一起寫回東邑（數量可以填 0，只改名字）
+function editName(i) {
+  var x = lists[mode][i];
+  var v = prompt("「" + x.name + "」要改成什麼名字？\n（東邑的材料名稱最多 50 個字）", x.ren || x.name);
+  if (v === null) return;
+  v = String(v).trim().replace(/\s+/g, " ");
+  if (!v || v === x.name) { x.ren = ""; saveLists(); renderList(); return; }
+  if (v.length > 50) { alert("名稱太長了（" + v.length + " 個字），東邑最多 50 個字。"); return; }
+  var dup = null; items.forEach(function (it) { if (it.id !== x.id && it.name === v) dup = it; });
+  if (dup) { alert("材料庫已經有一支叫「" + v + "」的材料（料號 " + (dup.barcode || "無") + "）。\n名稱不能重複，請換一個。"); return; }
+  x.ren = v; saveLists(); renderList(); toast("送出時會把名稱改成「" + v + "」");
+}
 // 入庫可以填 0 = 只改價格；出庫至少 1
 function minQ() { return mode === "in" ? 0 : 1; }
 function bumpQ(i, n) { var x = lists[mode][i]; x.qty = Math.max(minQ(), x.qty + n); saveLists(); renderList(); }
@@ -648,7 +664,7 @@ function submitList() {
   var tq = 0, negs = [];
   L.forEach(function (x) { tq += x.qty; if (!isIn && x.stock - x.qty < 0) negs.push(x.name); });
   // 數量 0 又沒改價格 = 沒事可做，略過
-  var skip = isIn ? L.filter(function (x) { return x.qty === 0 && x.price === x.lastIn && x.outP === x.lastOut && !x.fix; }) : [];
+  var skip = isIn ? L.filter(function (x) { return x.qty === 0 && x.price === x.lastIn && x.outP === x.lastOut && !x.fix && !x.ren; }) : [];
   var S = L.filter(function (x) { return skip.indexOf(x) < 0; });
   if (!S.length) { toast("數量是 0、價格也沒改，沒有東西要送出", 3000); return; }
   var pOnly = S.filter(function (x) { return isIn && x.qty === 0; }).length;
@@ -657,14 +673,20 @@ function submitList() {
   }) : [];
   if (!confirm(label + "　" + S.length + " 項、共 " + tq + " 件" + (pOnly ? "（其中 " + pOnly + " 項只改價格）" : "") + "\n經手人：" + who + (partner ? "\n對象：" + partner : "") +
       (S.some(function (x) { return x.fix; }) ? "\n\n以下料號會寫入東邑：\n" + S.filter(function (x) { return x.fix; }).map(function (x) { return "・" + x.name + "：" + (x.barcode || "（無）") + " → " + x.fix; }).join("\n") : "") +
+      (S.some(function (x) { return x.ren; }) ? "\n\n以下名稱會改掉：\n" + S.filter(function (x) { return x.ren; }).map(function (x) { return "・" + x.name + "\n　→ " + x.ren; }).join("\n") : "") +
       (skip.length ? "\n\n數量 0 又沒改價格，會略過：\n" + skip.map(function (x) { return "・" + x.name; }).join("\n") : "") +
       (chg.length ? "\n\n以下價格會一起更新到東邑：\n" + chg.join("\n") : "") +
       (negs.length ? "\n\n⚠ 扣完會變負庫存：\n" + negs.join("\n") : "") + "\n\n確定送出並寫回東邑？")) return;
   store(isIn ? "st_supplier" : "st_store", isIn ? $("supplier").value : $("store").value);
   $("sendBtn").disabled = true;
   var moves = S.map(function (x) {
+    var ex = null;
+    if (isIn) {
+      if (x.outP !== x.lastOut && x.outP > 0) { ex = ex || {}; ex.out_price = x.outP; }
+      if (x.ren) { ex = ex || {}; ex.new_name = x.ren; }
+    }
     return { kind: kind, part_id: x.id, part_name: x.name, barcode: x.barcode, fix_barcode: x.fix || "", qty: x.qty, price: kind === "out_internal" ? 0 : x.price, partner: partner, man: who,
-             extra: isIn && x.outP !== x.lastOut && x.outP > 0 ? { out_price: x.outP } : null };
+             extra: ex };
   });
   rpc("submit_moves", { p_pin: pin, p_moves: moves }).then(function (ids) {
     var now = new Date().toISOString();
@@ -675,7 +697,10 @@ function submitList() {
         if (x.price > 0) { it.in_price = x.price; if (x.qty > 0) it.last_in_price = x.price; }
         if (x.outP > 0) it.default_price = x.outP;
         if (x.qty > 0) { it.last_in_date = ds; it.last_in_supplier = partner; } }); }
-    S.forEach(function (x) { var it = findId(x.id); if (it && x.fix) { it.barcode = x.fix; indexItem(it); } });
+    S.forEach(function (x) { var it = findId(x.id); if (!it) return;
+      if (x.fix) it.barcode = x.fix;
+      if (x.ren) it.name = x.ren;
+      if (x.fix || x.ren) indexItem(it); });
     lists[mode] = []; saveLists(); renderList(); renderHist();
     toast(label + "已送出，寫回東邑中…", 3000);
   }).catch(function (e) { toast("送出失敗：" + e.message, 4000); if (/PIN/.test(e.message)) logout(); })
