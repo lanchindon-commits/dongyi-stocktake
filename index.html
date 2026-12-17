@@ -80,6 +80,8 @@ select, input.txt { font-size: 1.05rem; padding: 9px 10px; border: 2px solid var
 .margin { font-size: .78rem; color: var(--mute); margin-top: 3px; } .margin.low { color: var(--bad); font-weight: 700; }
 .alert { grid-column: 1 / 3; font-size: .88rem; border-radius: 8px; padding: 6px 10px; display: none; }
 .alert.warn { display: block; background: #fff7ed; color: #9a3412; } .alert.bad { display: block; background: #fee2e2; color: #991b1b; }
+.stk { grid-column: 1 / 3; margin-top: 6px; border-radius: 8px; padding: 8px 10px; background: #fee2e2; color: #991b1b; font-size: .95rem; font-weight: 700; border: 1px solid #fecaca; }
+.stk small { display: block; font-weight: 400; color: #7f1d1d; margin-top: 3px; font-size: .82rem; }
 @media (max-width: 520px) { .prices { grid-template-columns: 1fr 1fr; } .pbox.last { grid-column: 1 / 3; } }
 .bar { display: flex; gap: 10px; align-items: center; position: sticky; bottom: 0; background: var(--bg); padding: 10px 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
 .bar .sum { flex: 1; font-weight: 700; }
@@ -520,12 +522,12 @@ function saveLists() { store("st_lists", JSON.stringify(lists)); }
 function addToList(it) {
   var L = lists[mode];
   // 最新掃的放最上面；重複掃的也移到最上面並 +1
-  for (var i = 0; i < L.length; i++) if (L[i].id === it.id) { var x = L.splice(i, 1)[0]; x.qty++; L.unshift(x); saveLists(); renderList(0); buzz(true); toast("＋1　" + it.name + "（共 " + x.qty + "）"); return; }
+  for (var i = 0; i < L.length; i++) if (L[i].id === it.id) { var x = L.splice(i, 1)[0]; x.qty++; L.unshift(x); saveLists(); renderList(0); buzz(true); toast(mode === "in" && x.stock > 0 && isWatched(x) ? "\uD83D\uDD34 公司還有 " + x.stock + " 個！" + it.name : "＋1　" + it.name + "（共 " + x.qty + "）"); return; }
   var row = { id: it.id, name: it.name, barcode: it.barcode || "", fix: needsFix(it), stock: it.stock, qty: 1,
            price: mode === "in" ? (it.in_price || 0) : (it.default_price || 0) };
   if (mode === "in") fillPrice(row, it);
   L.unshift(row);
-  saveLists(); renderList(0); buzz(true); toast("已加入　" + it.name);
+  saveLists(); renderList(0); buzz(true); toast(mode === "in" && row.stock > 0 && isWatched(row) ? "\uD83D\uDD34 公司還有 " + row.stock + " 個，新叫的可以退掉　" + it.name : "已加入　" + it.name);
   refreshRow(row, mode);
 }
 // 抓雲端最新的價格／庫存；使用者還沒改過的欄位就換成最新值
@@ -572,6 +574,19 @@ function fillPrice(x, it) {
   x.lastDate = it.last_in_date || ""; x.lastSup = it.last_in_supplier || ""; x.lastP = it.last_in_price;
 }
 function pct(a, b) { return b ? Math.round((a - b) / b * 1000) / 10 : 0; }
+// ===== 要盯的材料：入庫掃到這幾支而且東邑還有庫存，就大聲提醒「可以退掉」 =====
+// 要加材料就把料號加進這張清單（大小寫、有沒有 - 都沒差）
+var WATCH = ["35712-31K00-000","14781-31K00-291","56321-30K00-291","14790-31K00-000","17130-10K00-000"];
+var WATCHK = {}; WATCH.forEach(function (b) { WATCHK[key(b)] = 1; });
+function isWatched(x) {
+  var b = x.fix || x.barcode || "";
+  return !!(b && WATCHK[key(b)]);
+}
+// 入庫時，這支東邑還有庫存就大聲提醒：新叫的可以退掉
+function stkHtml(x) {
+  var info = x.lastDate ? "上次進貨 " + esc(x.lastDate) + "　" + esc(x.lastSup || "（未記廠商）") + (x.lastP != null ? "　@" + x.lastP : "") : "沒有進貨紀錄";
+  return '<div class="stk">\uD83D\uDD34 公司還有 ' + x.stock + ' 個，新叫的可以退掉<small>' + info + '</small></div>';
+}
 function priceHtml(x, i) {
   var info = x.lastDate ? esc(x.lastDate) + " " + esc(x.lastSup || "（未記廠商）") + (x.lastP != null ? " @" + x.lastP : "") : "沒有進貨紀錄";
   return '<div class="prices">' +
@@ -615,7 +630,7 @@ function renderList(flash) {
       '<div class="ctl"><button onclick="bumpQ(' + i + ',-1)">−</button><input type="number" inputmode="numeric" value="' + x.qty + '" onchange="setQ(' + i + ',this.value)"><button onclick="bumpQ(' + i + ',1)">＋</button></div>' +
       '<div class="sub">' + (mode === "in" && x.qty === 0 ? '<span>庫存 ' + x.stock + '　<b class="pz">只改價格，不入庫</b></span>' : '<span>庫存 ' + x.stock + ' → <b class="' + (after < 0 ? "neg" : "") + '">' + after + '</b></span>') +
       (mode !== "in" && $("otT").checked ? '<span>售價 <input type="number" inputmode="numeric" value="' + x.price + '" onchange="setP(' + i + ',this.value)"></span>' : "") +
-      '<button class="del" onclick="delRow(' + i + ')">刪除</button></div>' + (mode === "in" ? priceHtml(x, i) : "") + '</div>';
+      '<button class="del" onclick="delRow(' + i + ')">刪除</button></div>' + (mode === "in" && x.stock > 0 && isWatched(x) ? stkHtml(x) : "") + (mode === "in" ? priceHtml(x, i) : "") + '</div>';
   }).join("");
   $("sum").textContent = "共 " + L.length + " 項、" + tq + " 件";
   if (mode === "in") L.forEach(function (x, i) { updPrices(i); });
